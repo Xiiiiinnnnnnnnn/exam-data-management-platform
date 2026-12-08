@@ -1,0 +1,8 @@
+flask
+flask-cors
+werkzeug
+itsdangerous
+python-dotenv
+mysql-connector-python
+psycopg2-binary
+pymssql

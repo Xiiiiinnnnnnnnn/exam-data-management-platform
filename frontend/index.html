@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="exam-demo-mode" content="auto">
+    <title>考试数据管理平台</title>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <link rel="stylesheet" href="./style.css">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/element-plus/dist/index.full.js"></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <script src="https://unpkg.com/echarts@5/dist/echarts.min.js"></script>
+</head>
+<body>
+<div id="app" v-cloak>
+    <!-- Sign-in and registration page -->
+    <div v-if="!isLogin" class="login-page-shell">
+        <div class="login-container">
+            <el-card class="login-card" :body-style="{ padding: '0px' }">
+                <div class="auth-split-grid">
+                    <!-- Brand panel -->
+                    <div class="auth-brand-panel">
+                        <div class="auth-brand-top">
+                            <div class="auth-brand-eyebrow">
+                                <span>●</span> EXAM DATA MANAGEMENT
+                            </div>
+                            <div class="auth-brand-header-row">
+                                <div class="auth-brand-mark" aria-hidden="true">
+                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                        <path d="M14 2v6h6"></path>
+                                        <path d="M8 13h8M8 17h5"></path>
+                                        <path d="m8 9 1.5 1.5L12 8"></path>
+                                    </svg>
+                                </div>
+                                <h2 class="auth-brand-title">{{ tr('考试数据管理平台', 'Exam Data Management Platform') }}</h2>
+                            </div>
+                            <p class="auth-brand-desc">
+                                {{ tr('集中管理试题、试卷与考试成绩，并通过多数据库同步机制维护不同数据源之间的信息一致性。', 'Manage questions, exams, and scores across three SQL databases.') }}
+                            </p>
+                        </div>
+
+                        <div class="auth-brand-features">
+                            <div class="auth-feature-item">
+                                <span class="auth-feature-icon">▤</span>
+                                <span>{{ tr('试题维护与试卷组卷', 'Question bank and exam assembly') }}</span>
+                            </div>
+                            <div class="auth-feature-item">
+                                <span class="auth-feature-icon">▥</span>
+                                <span>{{ tr('考试记录与成绩管理', 'Exam records and scores') }}</span>
+                            </div>
+                            <div class="auth-feature-item">
+                                <span class="auth-feature-icon">⇄</span>
+                                <span>{{ tr('MySQL · PostgreSQL · SQL Server 数据同步', 'MySQL, PostgreSQL, and SQL Server synchronization') }}</span>
+                            </div>
+                        </div>
+
+                        <div class="auth-brand-footer">
+                            {{ tr('请使用已注册的账号登录。学生账号注册后可使用相应的考试数据功能。', 'Sign in with a demo account from the README.') }}
+                        </div>
+                    </div>
+
+                    <!-- Sign-in and registration forms -->
+                    <div class="auth-form-panel">
+                        <el-alert v-if="apiUnavailable" title="Could not connect to the API. Start the backend, then open http://127.0.0.1:5000/."
+                            type="warning" :closable="false" show-icon style="margin-bottom:16px;">
+                        </el-alert>
+                        <div class="auth-form-header">
+                            <h3 class="auth-form-title">{{ isRegisterMode ? tr('注册学生账号', 'Create a student account') : tr('欢迎登录', 'Sign in') }}</h3>
+                            <p class="auth-form-subtitle">
+                                {{ isRegisterMode ? tr('填写以下信息即可开通学生账号', 'Enter your details to create an account.') : tr('请输入您的用户名和密码', 'Enter your username and password.') }}
+                            </p>
+                        </div>
+
+                        <!-- Sign-in form -->
+                        <el-form v-if="!isRegisterMode" class="auth-login-form" :model="loginForm" :label-width="isDemo ? '94px' : '68px'" @submit.prevent="handleLogin">
+                            <el-form-item :label="tr('用户名', 'Username')">
+                                <el-input
+                                    v-model.trim="loginForm.username"
+                                    :placeholder="tr('请输入用户名', 'Enter your username')"
+                                    autocomplete="username">
+                                </el-input>
+                            </el-form-item>
+                            <el-form-item :label="tr('密码', 'Password')">
+                                <el-input
+                                    v-model="loginForm.password"
+                                    type="password"
+                                    show-password
+                                    :placeholder="tr('请输入密码', 'Enter your password')"
+                                    autocomplete="current-password">
+                                </el-input>
+                            </el-form-item>
+                            <el-button
+                                type="primary"
+                                class="auth-primary-button"
+                                :loading="loginLoading"
+                                native-type="submit">
+                                {{ tr('立即登录', 'Sign in') }}
+                            </el-button>
+                            <div class="auth-switch-row">
+                                {{ tr('还没有账号？', 'Need an account?') }}
+                                <el-button link type="primary" @click="switchAuthMode(true)">{{ tr('注册账号', 'Create account') }}</el-button>
+                            </div>
+                        </el-form>
+
+                        <!-- Registration form -->
+                        <el-form v-else :model="registerForm" label-width="80px" @submit.prevent="handleRegister">
+                            <el-form-item :label="tr('用户名', 'Username')" required>
+                                <el-input
+                                    v-model.trim="registerForm.username"
+                                    :placeholder="tr('请输入用户名', 'Enter your username')"
+                                    autocomplete="username">
+                                </el-input>
+                                <div class="auth-field-hint">{{ tr('可使用字母、数字以及 _、.、-，长度 3–32 位', 'Use 3–32 letters, digits, underscores, dots, or hyphens.') }}</div>
+                            </el-form-item>
+                            <el-form-item :label="tr('真实姓名', 'Full name')" required>
+                                <el-input
+                                    v-model.trim="registerForm.real_name"
+                                    :placeholder="tr('请输入真实姓名', 'Enter your full name')"
+                                    autocomplete="name">
+                                </el-input>
+                            </el-form-item>
+                            <el-form-item :label="tr('电子邮箱', 'Email')">
+                                <el-input
+                                    v-model.trim="registerForm.email"
+                                    :placeholder="tr('选填，例如 name@example.com', 'Optional, e.g. name@example.com')"
+                                    autocomplete="email">
+                                </el-input>
+                            </el-form-item>
+                            <el-form-item :label="tr('登录密码', 'Password')" required>
+                                <el-input
+                                    v-model="registerForm.password"
+                                    type="password"
+                                    show-password
+                                    :placeholder="tr('至少 8 位，需同时包含字母和数字', 'At least 8 characters with letters and digits')"
+                                    autocomplete="new-password">
+                                </el-input>
+                            </el-form-item>
+                            <el-form-item :label="tr('确认密码', 'Confirm password')" required>
+                                <el-input
+                                    v-model="registerForm.confirmPassword"
+                                    type="password"
+                                    show-password
+                                    :placeholder="tr('请再次输入密码', 'Enter the password again')"
+                                    autocomplete="new-password"
+                                    @keyup.enter="handleRegister">
+                                </el-input>
+                            </el-form-item>
+                            <el-button
+                                type="success"
+                                class="auth-primary-button"
+                                :loading="registerLoading"
+                                @click="handleRegister">
+                                {{ tr('完成注册并登录', 'Create account and sign in') }}
+                            </el-button>
+                            <div class="auth-switch-row">
+                                {{ tr('已有账号？', 'Already have an account?') }}
+                                <el-button link type="primary" @click="switchAuthMode(false)">{{ tr('返回登录', 'Back to sign-in') }}</el-button>
+                            </div>
+                        </el-form>
+                    </div>
+                </div>
+            </el-card>
+        </div>
+    </div>
+
+    <!-- Main application after sign-in -->
+    <el-container v-else>
+        <el-header>
+            <div style="font-size:18px;font-weight:bold;line-height:1.5;">
+                🌐 {{ tr('考试数据管理平台', 'Exam Data Management Platform') }}
+                <el-tag effect="dark" type="success" size="small" style="margin-left:10px">
+                    {{ currentUser.RoleName || currentUser.rolename }}
+                </el-tag>
+                <span style="margin-left:10px;font-weight:normal;font-size:14px;">
+                    {{ tr('当前用户:', 'Signed in as:') }} {{ currentUser.RealName || currentUser.realname || currentUser.Username || currentUser.username }}
+                </span>
+            </div>
+
+            <!-- Database status for administrators -->
+            <div
+                v-if="isAdmin && dbStatusList.length > 0"
+                style="display:flex;align-items:center;gap:25px;margin-right:20px;">
+                <div v-for="db in dbStatusList" :key="db.name" style="display:flex;align-items:center;">
+                    <span :class="'status-dot dot-' + db.type"></span>
+                    <span style="color:#fff;margin-left:8px;font-size:14px;font-weight:bold;">{{ db.name }}</span>
+                </div>
+            </div>
+
+            <el-button type="danger" size="small" plain @click="logout">{{ tr('安全退出', 'Sign out') }}</el-button>
+        </el-header>
+
+        <el-main class="main-content">
+            <el-alert v-if="isDemo" type="info" :closable="false" show-icon
+                title="Demo mode. Changes and scores reset when the server restarts. Synchronization is simulated."
+                style="margin-bottom:12px;">
+            </el-alert>
+            <el-tabs type="border-card" v-model="activeTab">
+                <!-- Synchronization monitoring -->
+                <el-tab-pane :label="tr('⚡ 实时同步监控', 'Sync dashboard')" name="monitor" v-if="isAdmin">
+                    <el-row :gutter="20">
+                        <el-col :xs="12" :sm="12" :md="6">
+                            <el-card class="stats-card">
+                                {{ tr('今日成功同步数', 'Successful syncs today') }}
+                                <b style="color:#409EFF">{{ stats.total_synced || 0 }}</b>
+                            </el-card>
+                        </el-col>
+                        <el-col :xs="12" :sm="12" :md="6">
+                            <el-card class="stats-card">
+                                {{ tr('当前冲突数', 'Open conflicts') }}
+                                <b style="color:#F56C6C">{{ stats.total_conflicts || 0 }}</b>
+                            </el-card>
+                        </el-col>
+                        <el-col :xs="12" :sm="12" :md="6">
+                            <el-card class="stats-card">
+                                {{ tr('已处理数', 'Resolved today') }}
+                                <b style="color:#67C23A">{{ stats.total_processed || 0 }}</b>
+                            </el-card>
+                        </el-col>
+                        <el-col :xs="12" :sm="12" :md="6">
+                            <el-card class="stats-card">
+                                {{ tr('系统健康度', 'Sync success rate') }}
+                                <b style="color:#E6A23C">{{ stats.sync_success_rate ?? 100 }}%</b>
+                            </el-card>
+                        </el-col>
+                    </el-row>
+
+                    <el-row :gutter="20" style="margin-top:20px;">
+                        <el-col :xs="24" :md="16">
+                            <el-card>
+                                <template #header>
+                                    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                                        <el-button type="danger" size="small" @click="batchResolve">{{ tr('批量强制同步', 'Force sync selected') }}</el-button>
+                                        <el-button type="info" size="small" @click="batchIgnoreAll">{{ tr('批量忽略', 'Ignore selected') }}</el-button>
+                                        <el-button size="small" @click="loadStats">{{ tr('刷新监控', 'Refresh dashboard') }}</el-button>
+                                    </div>
+                                </template>
+
+                                <el-table
+                                    :data="conflicts"
+                                    border
+                                    stripe
+                                    height="400px"
+                                    :empty-text="tr('暂无冲突记录', 'No conflicts')"
+                                    @selection-change="handleConflictSelectionChange">
+                                    <el-table-column type="selection" width="55"></el-table-column>
+                                    <el-table-column prop="TableName" :label="tr('冲突表', 'Table')" width="110"></el-table-column>
+                                    <el-table-column prop="OperationType" :label="tr('操作', 'Action')" width="90">
+                                        <template #default="scope">
+                                            <el-tag :type="scope.row.OperationType === 'DELETE' ? 'danger' : 'warning'">
+                                                {{ scope.row.OperationType || tr('未知', 'Unknown') }}
+                                            </el-tag>
+                                        </template>
+                                    </el-table-column>
+                                    <el-table-column prop="TargetDB" :label="tr('目标库', 'Target DB')" width="110"></el-table-column>
+                                    <el-table-column prop="ChangeTime" :label="tr('时间', 'Time')" width="160"></el-table-column>
+                                    <el-table-column :label="tr('详情', 'Details')" min-width="120">
+                                        <template #default="scope">
+                                            <el-popover placement="left" :width="500" trigger="click">
+                                                <template #reference>
+                                                    <el-button size="small" type="danger" plain>{{ tr('查看详情', 'View details') }}</el-button>
+                                                </template>
+                                                <div class="error-console">
+                                                    <div class="console-header">
+                                                        <span class="dot red"></span>
+                                                        <span class="dot yellow"></span>
+                                                        <span class="dot green"></span>
+                                                        <span class="console-title">Sync Error Detail</span>
+                                                    </div>
+                                                    <div class="console-body">
+                                                        <div class="err-line">
+                                                            <span class="ln">1</span>
+                                                            <span class="token-error">[ERROR]</span>
+                                                            <span class="token-code">{{ getErrorCode(scope.row.ErrorMessage) }}</span>
+                                                        </div>
+                                                        <div class="err-line">
+                                                            <span class="ln">2</span>
+                                                            <span class="token-comment">{{ tr('// 错误原因:', '// Cause:') }}</span>
+                                                        </div>
+                                                        <div class="err-line">
+                                                            <span class="ln">3</span>
+                                                            <span class="token-text">{{ formatHumanMessage(scope.row.ErrorMessage) }}</span>
+                                                        </div>
+                                                        <div class="err-line" style="margin-top:10px;">
+                                                            <span class="ln">4</span>
+                                                            <span class="token-comment">/* Error Detail: */</span>
+                                                        </div>
+                                                        <pre class="raw-error">{{ scope.row.ErrorMessage || tr('暂无错误详情', 'No error details available.') }}</pre>
+                                                    </div>
+                                                </div>
+                                            </el-popover>
+                                        </template>
+                                    </el-table-column>
+                                    <el-table-column :label="tr('操作', 'Action')" width="160">
+                                        <template #default="scope">
+                                            <el-button-group>
+                                                <el-button type="primary" size="small" @click="manualFix(scope.row, 'force_sync')">{{ tr('修复', 'Resolve') }}</el-button>
+                                                <el-button type="info" size="small" @click="manualFix(scope.row, 'ignore')">{{ tr('忽略', 'Ignore') }}</el-button>
+                                            </el-button-group>
+                                        </template>
+                                    </el-table-column>
+                                </el-table>
+                            </el-card>
+                        </el-col>
+
+                        <el-col :xs="24" :md="8">
+                            <div class="chart-container">
+                                <div style="font-weight:bold;margin-bottom:10px;">{{ tr('📊 同步统计图表', 'Synchronization activity') }}</div>
+                                <div id="pieChart" style="height:350px"></div>
+                            </div>
+                        </el-col>
+                    </el-row>
+                    <el-card style="margin-top:20px;">
+                        <template #header>
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <span style="font-weight:bold;">{{ tr('📋 消息列表（修复与处理记录）', 'Synchronization activity log') }}</span>
+                                <el-button
+                                    size="small"
+                                    plain
+                                    :disabled="!fixMessages.length"
+                                    @click="clearFixMessages">
+                                    {{ tr('清空消息', 'Clear log') }}
+                                </el-button>
+                            </div>
+                        </template>
+
+                        <el-table
+                            :data="fixMessages"
+                            border
+                            stripe
+                            max-height="240px"
+                            :empty-text="tr('暂无操作消息记录', 'No activity yet')">
+                            <el-table-column prop="time" :label="tr('时间', 'Time')" width="180"></el-table-column>
+                            <el-table-column :label="tr('结果', 'Result')" width="95" align="center">
+                                <template #default="scope">
+                                    <el-tag :type="scope.row.type === 'success' ? 'success' : 'danger'" size="small">
+                                        {{ scope.row.type === 'success' ? tr('成功', 'Success') : tr('失败', 'Failed') }}
+                                    </el-tag>
+                                </template>
+                            </el-table-column>
+                            <el-table-column prop="target" :label="tr('对象 / 目标库', 'Record and target database')" width="500" show-overflow-tooltip></el-table-column>
+                            <el-table-column prop="message" :label="tr('消息详情', 'Message')" show-overflow-tooltip></el-table-column>
+                        </el-table>
+                    </el-card>
+                </el-tab-pane>
+
+                <!-- Online exam tab for students -->
+                <el-tab-pane :label="tr('📝 在线做题', 'Take an exam')" name="studentExam" v-if="isStudent">
+                    <el-card shadow="never" class="exam-shell-card">
+                        <template #header>
+                            <div class="exam-card-header">
+                                <span class="exam-card-title">{{ tr('已发布试卷', 'Published exams') }}</span>
+                                <el-button
+                                    circle
+                                    size="small"
+                                    :title="tr('刷新试卷', 'Refresh exams')"
+                                    :aria-label="tr('刷新试卷', 'Refresh exams')"
+                                    :disabled="examLoading"
+                                    @click="fetchStudentExamPapers">
+                                    <span :class="['refresh-spin-icon', { 'is-spinning': examLoading }]" aria-hidden="true">↻</span>
+                                </el-button>
+                            </div>
+                        </template>
+
+                        <!-- Show the score after submission. -->
+                        <el-alert
+                            v-if="lastExamResult"
+                            type="success"
+                            :closable="true"
+                            @close="lastExamResult = null"
+                            class="exam-result-alert">
+                            <template #title>
+                                <template v-if="isDemo">{{ lastExamResult.paperName }} score: <strong>{{ lastExamResult.score }}</strong> points</template><template v-else>{{ tr('交卷成功！《', 'Exam submitted:') }}{{ lastExamResult.paperName }}{{ tr('》本次得分：', ' — Score:') }} <strong>{{ lastExamResult.score }}</strong> {{ tr('分', 'points') }}</template>
+                            </template>
+                            <div style="margin-top:8px;">
+                                <el-button size="small" type="primary" plain @click="goToScoreReport">
+                                    {{ tr('查看成绩报表', 'View score report') }}
+                                </el-button>
+                            </div>
+                        </el-alert>
+
+                        <!-- List of available exam papers with a start action -->
+                        <div v-if="!activeExamPaper">
+                            <el-table
+                                :data="studentExamPapers"
+                                border
+                                stripe
+                                v-loading="examLoading"
+                                :empty-text="tr('暂无已发布的试卷', 'No published exams')">
+                                <el-table-column type="index" :label="tr('序号', 'No.')" width="60" align="center"></el-table-column>
+                                <el-table-column prop="PaperName" :label="tr('试卷名称', 'Exam')" min-width="200"></el-table-column>
+                                <el-table-column prop="Subject" :label="tr('科目', 'Subject')" width="140"></el-table-column>
+                                <el-table-column prop="TotalScore" :label="tr('总分', 'Points')" width="90" align="center"></el-table-column>
+                                <el-table-column prop="Duration" :label="tr('时长(分)', 'Minutes')" width="100" align="center"></el-table-column>
+                                <el-table-column :label="tr('操作', 'Action')" width="130" align="center">
+                                    <template #default="scope">
+                                        <el-button
+                                            type="primary"
+                                            size="small"
+                                            @click="startExamPaper(scope.row.PaperID ?? scope.row.paperid)">
+                                            {{ tr('开始做题', 'Start exam') }}
+                                        </el-button>
+                                    </template>
+                                </el-table-column>
+                            </el-table>
+                        </div>
+
+                        <!-- Exam interface -->
+                        <div v-else class="exam-workspace">
+                            <!-- Exam information and progress -->
+                            <div class="exam-topbar">
+                                <div class="exam-meta-group">
+                                    <h3 class="exam-paper-title">{{ activeExamPaper.PaperName }}</h3>
+                                    <div class="exam-meta-tags">
+                                        <el-tag size="small" effect="plain">{{ tr('科目：', 'Subject:') }} {{ activeExamPaper.Subject }}</el-tag>
+                                        <el-tag size="small" type="success" effect="plain">{{ tr('总分：', 'Total:') }} {{ activeExamPaper.TotalScore }} {{ tr('分', 'points') }}</el-tag>
+                                        <el-tag size="small" type="warning" effect="plain">
+                                            {{ tr('已用', 'Elapsed:') }} {{ formattedElapsed }} / {{ tr('建议', 'Suggested:') }} {{ activeExamPaper.Duration }} {{ tr('分钟', 'min') }}
+                                        </el-tag>
+                                    </div>
+                                </div>
+                                <el-button size="small" @click="cancelExamPaper">{{ tr('返回试卷列表', 'Back to exams') }}</el-button>
+                            </div>
+
+                            <div class="exam-progress-bar-wrap">
+                                <div class="exam-progress-label">
+                                    <span>{{ tr('作答进度：已答', 'Answered:') }} <strong>{{ answeredCount }}</strong> / {{ examQuestions.length }} {{ tr('题', 'questions') }}</span>
+                                    <span>{{ examProgressPercent }}%</span>
+                                </div>
+                                <el-progress
+                                    :percentage="examProgressPercent"
+                                    :stroke-width="8"
+                                    :show-text="false"
+                                    :color="examProgressPercent === 100 ? '#67C23A' : '#409EFF'">
+                                </el-progress>
+                            </div>
+
+                            <div v-if="examQuestions.length === 0" class="exam-empty-tip">
+                                {{ tr('该试卷暂无题目', 'This exam has no questions.') }}
+                            </div>
+
+                            <div v-else class="exam-question-list">
+                                <div
+                                    v-for="(q, idx) in examQuestions"
+                                    :key="q.QuestionID"
+                                    :class="['exam-question-card', { 'is-answered': isQuestionAnswered(q) }]">
+                                    <div class="exam-question-head">
+                                        <span class="exam-question-index">{{ idx + 1 }}</span>
+                                        <el-tag
+                                            size="small"
+                                            :type="q.QuestionType == 1 ? '' : (q.QuestionType == 2 ? 'success' : 'warning')">
+                                            {{ q.QuestionType == 1 ? tr('单选题', 'Single choice') : (q.QuestionType == 2 ? tr('多选题', 'Multiple choice') : tr('判断题', 'True or false')) }}
+                                        </el-tag>
+                                        <span class="exam-question-score">{{ q.AssignedScore }} {{ tr('分', 'points') }}</span>
+                                        <span class="exam-answer-status">
+                                            {{ isQuestionAnswered(q) ? tr('已作答', 'Answered') : tr('未作答', 'Unanswered') }}
+                                        </span>
+                                    </div>
+
+                                    <div class="exam-question-text">{{ q.QuestionText }}</div>
+
+                                    <el-radio-group v-if="q.QuestionType == 3" v-model="studentAnswers[String(q.QuestionID)]" class="exam-option-group">
+                                        <el-radio value="A" class="exam-option-card">{{ tr('A. 正确', 'A. True') }}</el-radio>
+                                        <el-radio value="B" class="exam-option-card">{{ tr('B. 错误', 'B. False') }}</el-radio>
+                                    </el-radio-group>
+
+                                    <el-checkbox-group v-else-if="q.QuestionType == 2" v-model="studentAnswers[String(q.QuestionID)]" class="exam-option-group">
+                                        <el-checkbox v-if="q.OptionA" value="A" class="exam-option-card">A. {{ q.OptionA }}</el-checkbox>
+                                        <el-checkbox v-if="q.OptionB" value="B" class="exam-option-card">B. {{ q.OptionB }}</el-checkbox>
+                                        <el-checkbox v-if="q.OptionC" value="C" class="exam-option-card">C. {{ q.OptionC }}</el-checkbox>
+                                        <el-checkbox v-if="q.OptionD" value="D" class="exam-option-card">D. {{ q.OptionD }}</el-checkbox>
+                                    </el-checkbox-group>
+
+                                    <el-radio-group v-else v-model="studentAnswers[String(q.QuestionID)]" class="exam-option-group">
+                                        <el-radio v-if="q.OptionA" value="A" class="exam-option-card">A. {{ q.OptionA }}</el-radio>
+                                        <el-radio v-if="q.OptionB" value="B" class="exam-option-card">B. {{ q.OptionB }}</el-radio>
+                                        <el-radio v-if="q.OptionC" value="C" class="exam-option-card">C. {{ q.OptionC }}</el-radio>
+                                        <el-radio v-if="q.OptionD" value="D" class="exam-option-card">D. {{ q.OptionD }}</el-radio>
+                                    </el-radio-group>
+                                </div>
+                            </div>
+
+                            <div class="exam-footer-bar">
+                                <span class="exam-footer-hint">
+                                    {{ tr('已答', 'Answered:') }} {{ answeredCount }} / {{ examQuestions.length }} {{ tr('题 · 已用', 'questions. Elapsed:') }} {{ formattedElapsed }}
+                                </span>
+                                <div class="exam-footer-actions">
+                                    <el-button @click="cancelExamPaper">{{ tr('放弃作答', 'Discard attempt') }}</el-button>
+                                    <el-button
+                                        type="primary"
+                                        :loading="submittingExam"
+                                        :disabled="examQuestions.length === 0"
+                                        @click="submitStudentExam">
+                                        {{ tr('提交试卷并算分', 'Submit and score') }}
+                                    </el-button>
+                                </div>
+                            </div>
+                        </div>
+                    </el-card>
+                </el-tab-pane>
+
+                <!-- Data center -->
+                <el-tab-pane :label="tr('📂 数据中心', 'Data center')" name="dataCenter">
+                    <div class="search-area">
+                        <el-form :inline="true" :model="dataQueryForm" @submit.prevent="executeDataQuery">
+                            <el-form-item :label="tr('分类', 'Category')">
+                                <el-select v-model="dataQueryForm.category" :style="{ width: isDemo ? '156px' : '130px' }" @change="executeDataQuery">
+                                    <el-option :label="tr('用户档案', 'User profiles')" value="users"></el-option>
+                                    <el-option :label="tr('试题管理', 'Question bank')" value="questions" :disabled="isStudent"></el-option>
+                                    <el-option :label="tr('试卷分析', 'Exam papers')" value="exampapers" :disabled="isStudent"></el-option>
+                                    <el-option :label="tr('成绩报表', 'Score report')" value="examrecords"></el-option>
+                                </el-select>
+                            </el-form-item>
+                            <el-form-item :label="tr('关键字', 'Keyword')">
+                                <el-input
+                                    v-model="dataQueryForm.keyword"
+                                    :placeholder="tr('搜索内容...', 'Search...')"
+                                    clearable
+                                    @keyup.enter="executeDataQuery">
+                                </el-input>
+                            </el-form-item>
+                            <el-form-item>
+                                <el-button type="primary" @click="executeDataQuery">{{ tr('查询', 'Search') }}</el-button>
+                                <el-button
+                                    v-if="(isAdmin || isTeacher) && (dataQueryForm.category !== 'users' || isAdmin)"
+                                    type="success"
+                                    @click="showAddDialog">
+                                    {{ tr('新增录入', dataQueryForm.category === 'questions' ? 'Add Question' : 'Add Record') }}
+                                </el-button>
+                            </el-form-item>
+                        </el-form>
+                    </div>
+
+                    <!-- Quick exam paper assembly -->
+                    <div
+                        v-if="dataQueryForm.category === 'questions' && (isAdmin || isTeacher)"
+                        style="margin-bottom:15px;padding:12px;background:#f0f9eb;border:1px solid #e1f3d8;border-radius:4px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                        <span style="font-weight:bold;font-size:14px;color:#67C23A;">{{ tr('快速组卷工具：', 'Quick exam assembly') }}</span>
+                        <el-select v-model="targetPaperId" :placeholder="tr('请选择目标试卷', 'Select a target exam')" size="default" style="width:250px" clearable>
+                            <el-option
+                                v-for="p in paperList"
+                                :key="p.PaperID || p.paperid"
+                                :label="p.PaperName || p.papername"
+                                :value="Number(p.PaperID || p.paperid)">
+                            </el-option>
+                        </el-select>
+                        <el-button
+                            type="success"
+                            :disabled="!selectedRows.length || !targetPaperId"
+                            @click="handleBatchLink">
+                            {{ tr('将选中的', 'Add') }} {{ selectedRows.length }} {{ tr('道题加入试卷', 'selected questions to the exam') }}
+                        </el-button>
+                    </div>
+
+                    <!-- Data list -->
+                    <el-table
+                        :data="managedDataList"
+                        :row-key="row => String(row.PaperID ?? row.paperid ?? row.QuestionID ?? row.questionid ?? row.RecordID ?? row.recordid ?? row.UserID ?? row.userid ?? '')"
+                        border
+                        stripe
+                        v-loading="dataLoading"
+                        :empty-text="tr('暂无数据', 'No results')"
+                        @selection-change="handleDataSelectionChange">
+                        <el-table-column
+                            v-if="dataQueryForm.category === 'questions' && (isAdmin || isTeacher)"
+                            type="selection"
+                            width="55">
+                        </el-table-column>
+                        <el-table-column type="index" :label="tr('序号', 'No.')" width="60" align="center"></el-table-column>
+
+                        <!-- Expandable list of questions for an exam paper -->
+                        <el-table-column type="expand" v-if="dataQueryForm.category === 'exampapers'">
+                            <template #default="scope">
+                                <div style="padding:15px 40px;background:#fcfcfc;">
+                                    <div style="margin-bottom:10px;font-weight:bold;color:#409EFF;">
+                                        {{ tr('📝 本卷题目清单', 'Exam questions') }} ({{ scope.row.questions ? scope.row.questions.length : 0 }} {{ tr('题', 'total') }})
+                                    </div>
+                                    <el-table
+                                        :data="scope.row.questions || []"
+                                        :row-key="q => String(q.QuestionID ?? q.questionid)"
+                                        size="small"
+                                        border
+                                        stripe
+                                        :empty-text="tr('该试卷尚未添加题目', 'No questions in this exam')">
+                                        <el-table-column prop="QuestionOrder" :label="tr('序号', 'No.')" width="60" align="center"></el-table-column>
+                                        <el-table-column prop="QuestionText" :label="tr('题目内容', 'Question')" show-overflow-tooltip></el-table-column>
+                                        <el-table-column :label="tr('题型', 'Type')" width="100">
+                                            <template #default="q">
+                                                <el-tag
+                                                    size="small"
+                                                    :type="q.row.QuestionType == 1 ? '' : (q.row.QuestionType == 2 ? 'success' : 'warning')">
+                                                    {{ q.row.QuestionType == 1 ? tr('单选题', 'Single choice') : (q.row.QuestionType == 2 ? tr('多选题', 'Multiple choice') : tr('判断题', 'True or false')) }}
+                                                </el-tag>
+                                            </template>
+                                        </el-table-column>
+                                        <el-table-column :label="tr('分值', 'Points')" width="175" align="center">
+                                            <template #default="q">
+                                                <div v-if="canEdit(scope.row)" style="display:flex;align-items:center;justify-content:center;gap:6px;">
+                                                    <el-input-number
+                                                        v-model="q.row.AssignedScore"
+                                                        :min="1"
+                                                        :max="200"
+                                                        :controls="false"
+                                                        size="small"
+                                                        style="width:76px"
+                                                        @keyup.enter="handleUpdateQuestionScore(scope.row, q.row)">
+                                                    </el-input-number>
+                                                    <el-button
+                                                        type="primary"
+                                                        size="small"
+                                                        plain
+                                                        :loading="Boolean(savingScoreMap[getScoreRowKey(scope.row, q.row)])"
+                                                        @click="handleUpdateQuestionScore(scope.row, q.row)">
+                                                        {{ tr('保存', 'Save') }}
+                                                    </el-button>
+                                                </div>
+                                                <span v-else>{{ q.row.AssignedScore }}</span>
+                                            </template>
+                                        </el-table-column>
+                                        <el-table-column :label="tr('操作', 'Action')" width="90" align="center">
+                                            <template #default="q">
+                                                <el-button type="danger" size="small" link @click="handleRemoveLink(scope.row, q.row)">{{ tr('移除', 'Remove') }}</el-button>
+                                            </template>
+                                        </el-table-column>
+                                    </el-table>
+                                </div>
+                            </template>
+                        </el-table-column>
+
+                        <!-- Dynamic columns -->
+                        <template v-for="col in dynamicColumns" :key="col.prop">
+                            <template v-if="shouldShowColumn(col.prop)">
+                                <el-table-column v-if="['CreatorName', 'creatorname'].includes(col.prop)" :label="col.label" width="120">
+                                    <template #default="scope">
+                                        <el-tag size="small" effect="plain" type="info">
+                                            {{ scope.row.CreatorName || scope.row.creatorname || tr('系统管理员', 'Administrator') }}
+                                        </el-tag>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column v-else-if="col.prop === 'QuestionType'" :label="col.label" width="100">
+                                    <template #default="scope">
+                                        <el-tag v-if="scope.row.QuestionType == 1" size="small">{{ tr('单选题', 'Single choice') }}</el-tag>
+                                        <el-tag v-else-if="scope.row.QuestionType == 2" type="success" size="small">{{ tr('多选题', 'Multiple choice') }}</el-tag>
+                                        <el-tag v-else-if="scope.row.QuestionType == 3" type="warning" size="small">{{ tr('判断题', 'True or false') }}</el-tag>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column v-else-if="col.prop === 'Difficulty'" :label="col.label" width="150">
+                                    <template #default="scope">
+                                        <el-rate :model-value="Number(scope.row.Difficulty || 3)" disabled></el-rate>
+                                    </template>
+                                </el-table-column>
+                                <el-table-column v-else :prop="col.prop" :label="col.label" show-overflow-tooltip></el-table-column>
+                            </template>
+                        </template>
+
+                        <!-- Account status column -->
+                        <el-table-column v-if="dataQueryForm.category === 'users' && isAdmin" :label="tr('账号状态', 'Account status')" width="100">
+                            <template #default="scope">
+                                <el-tag :type="Number(scope.row.IsActive ?? scope.row.isactive) === 1 ? 'success' : 'danger'" size="small">
+                                    {{ Number(scope.row.IsActive ?? scope.row.isactive) === 1 ? tr('活跃', 'Active') : tr('禁用', 'Disabled') }}
+                                </el-tag>
+                            </template>
+                        </el-table-column>
+
+                        <!-- Exam publication status column -->
+                        <el-table-column v-if="dataQueryForm.category === 'exampapers' && (isAdmin || isTeacher)" :label="tr('发布状态', 'Publication')" width="105" align="center">
+                            <template #default="scope">
+                                <el-tag :type="Number(scope.row.IsPublished ?? scope.row.ispublished) === 1 ? 'success' : 'info'" size="small">
+                                    {{ Number(scope.row.IsPublished ?? scope.row.ispublished) === 1 ? tr('已发布', 'Published') : tr('未发布', 'Unpublished') }}
+                                </el-tag>
+                            </template>
+                        </el-table-column>
+
+                        <!-- Actions column -->
+                        <el-table-column v-if="!(dataQueryForm.category === 'examrecords' && isStudent)" :label="tr('操作', 'Action')" width="240">
+                            <template #default="scope">
+                                <el-button-group>
+                                    <el-button
+                                        v-if="dataQueryForm.category === 'users' && isAdmin"
+                                        size="small"
+                                        :type="Number(scope.row.IsActive ?? scope.row.isactive) === 1 ? 'warning' : 'success'"
+                                        plain
+                                        @click="toggleUserStatus(scope.row)">
+                                        {{ Number(scope.row.IsActive ?? scope.row.isactive) === 1 ? tr('禁用', 'Disabled') : '启用' }}
+                                    </el-button>
+                                    <el-button
+                                        v-if="dataQueryForm.category === 'exampapers' && canEdit(scope.row)"
+                                        size="small"
+                                        :type="Number(scope.row.IsPublished ?? scope.row.ispublished) === 1 ? 'warning' : 'success'"
+                                        plain
+                                        @click="togglePaperPublish(scope.row)">
+                                        {{ Number(scope.row.IsPublished ?? scope.row.ispublished) === 1 ? tr('撤回', 'Unpublish') : tr('发布', 'Publish') }}
+                                    </el-button>
+                                    <el-button v-if="canEdit(scope.row)" size="small" type="primary" plain @click="handleEdit(scope.row)">{{ tr('编辑', 'Edit') }}</el-button>
+                                    <el-button v-if="canDelete(scope.row)" size="small" type="danger" plain @click="handleDelete(scope.row)">{{ tr('删除', 'Delete') }}</el-button>
+                                </el-button-group>
+                            </template>
+                        </el-table-column>
+                    </el-table>
+                </el-tab-pane>
+            </el-tabs>
+        </el-main>
+    </el-container>
+
+    <!-- Create or edit dialog -->
+    <el-dialog v-model="dataEditVisible" :title="editType === 'add' ? tr('新增记录', dataQueryForm.category === 'questions' ? 'Add Question' : 'Add Record') : tr('编辑记录', 'Edit record')" width="550px">
+        <el-form :model="editForm" label-width="100px">
+            <!-- 1. User management -->
+            <template v-if="dataQueryForm.category === 'users'">
+                <el-form-item :label="tr('用户名', 'Username')">
+                    <el-input v-model="editForm.Username" :placeholder="tr('请输入登录账号 (如: student01)', 'Enter a username, e.g. student01')" :disabled="editType === 'edit'"></el-input>
+                </el-form-item>
+                <el-form-item :label="tr('真实姓名', 'Full name')">
+                    <el-input v-model="editForm.RealName" :placeholder="tr('请输入真实姓名', 'Enter your full name')"></el-input>
+                </el-form-item>
+                <el-form-item :label="tr('电子邮箱', 'Email')">
+                    <el-input v-model="editForm.Email" :placeholder="tr('请输入电子邮箱', 'Enter an email address')"></el-input>
+                </el-form-item>
+                <el-form-item :label="tr('登录密码', 'Password')">
+                    <el-input v-model="editForm.Password" type="password" show-password :placeholder="editType === 'edit' ? tr('不修改请留空', 'Leave blank to keep the current password') : tr('至少8位，需含字母和数字', 'At least 8 characters with letters and digits')"></el-input>
+                </el-form-item>
+                <el-form-item :label="tr('角色权限', 'Role')" v-if="isAdmin">
+                    <el-select v-model="editForm.RoleID" :placeholder="tr('请选择角色', 'Select a role')" style="width:100%">
+                        <el-option :label="tr('管理员', 'Administrator')" :value="1"></el-option>
+                        <el-option :label="tr('老师', 'Teacher')" :value="2"></el-option>
+                        <el-option :label="tr('学生', 'Student')" :value="3"></el-option>
+                    </el-select>
+                </el-form-item>
+            </template>
+
+            <!-- 2. Question management -->
+            <template v-if="dataQueryForm.category === 'questions'">
+                <el-form-item :label="tr('题目内容', 'Question')">
+                    <el-input v-model="editForm.QuestionText" type="textarea" :rows="3"></el-input>
+                </el-form-item>
+                <el-form-item :label="tr('科目名称', 'Subject')">
+                    <el-input v-model="editForm.Subject"></el-input>
+                </el-form-item>
+                <el-form-item :label="tr('题目类型', 'Question type')">
+                    <el-select v-model="editForm.QuestionType" style="width:100%">
+                        <el-option :label="tr('单选题', 'Single choice')" :value="1"></el-option>
+                        <el-option :label="tr('多选题', 'Multiple choice')" :value="2"></el-option>
+                        <el-option :label="tr('判断题', 'True or false')" :value="3"></el-option>
+                    </el-select>
+                </el-form-item>
+                <el-form-item :label="tr('难度系数', 'Difficulty')">
+                    <el-slider v-model="editForm.Difficulty" :min="1" :max="5" show-stops></el-slider>
+                </el-form-item>
+                <template v-if="editForm.QuestionType == 3">
+                    <el-form-item :label="tr('正确答案', 'Correct answer')">
+                        <el-radio-group v-model="editForm.CorrectAnswer">
+                            <el-radio value="A">{{ tr('正确 (A)', 'True (A)') }}</el-radio>
+                            <el-radio value="B">{{ tr('错误 (B)', 'False (B)') }}</el-radio>
+                        </el-radio-group>
+                    </el-form-item>
+                </template>
+                <template v-else>
+                    <el-form-item :label="tr('选项 A', 'Option A')"><el-input v-model="editForm.OptionA"></el-input></el-form-item>
+                    <el-form-item :label="tr('选项 B', 'Option B')"><el-input v-model="editForm.OptionB"></el-input></el-form-item>
+                    <el-form-item :label="tr('选项 C', 'Option C')"><el-input v-model="editForm.OptionC"></el-input></el-form-item>
+                    <el-form-item :label="tr('选项 D', 'Option D')"><el-input v-model="editForm.OptionD"></el-input></el-form-item>
+                    <el-form-item :label="tr('正确答案', 'Correct answer')">
+                        <el-input v-model="editForm.CorrectAnswer" :placeholder="tr('单选 A/B，多选 ABC', 'For example: A or AC')"></el-input>
+                    </el-form-item>
+                </template>
+            </template>
+
+            <!-- 3. Exam paper analysis -->
+            <template v-if="dataQueryForm.category === 'exampapers'">
+                <el-form-item :label="tr('试卷名称', 'Exam')"><el-input v-model="editForm.PaperName"></el-input></el-form-item>
+                <el-form-item :label="tr('考试科目', 'Subject')"><el-input v-model="editForm.Subject"></el-input></el-form-item>
+                <el-form-item :label="tr('卷面总分', 'Total points')"><el-input-number v-model="editForm.TotalScore" :min="1" :max="500" style="width:100%"></el-input-number></el-form-item>
+                <el-form-item :label="tr('考试时长(分)', 'Time limit (min)')"><el-input-number v-model="editForm.Duration" :min="1" :max="600" style="width:100%"></el-input-number></el-form-item>
+            </template>
+
+            <!-- Teachers who created questions or exam papers -->
+            <template v-if="['questions', 'exampapers'].includes(dataQueryForm.category)">
+                <el-form-item :label="tr('创建老师', 'Author')" style="margin-top:20px;border-top:1px dashed #eee;padding-top:15px;">
+                    <el-select v-model="editForm.CreatedBy" style="width:100%" :disabled="!isAdmin">
+                        <el-option
+                            v-for="t in teacherOptions"
+                            :key="t.UserID || t.userid"
+                            :label="t.RealName || t.realname"
+                            :value="Number(t.UserID || t.userid)">
+                        </el-option>
+                    </el-select>
+                </el-form-item>
+            </template>
+
+            <!-- 4. Score reports -->
+            <template v-if="dataQueryForm.category === 'examrecords'">
+                <el-form-item :label="tr('选择学生', 'Student')">
+                    <el-select v-model="editForm.UserID" :placeholder="tr('请选择学生', 'Select a student')" style="width:100%" clearable>
+                        <el-option v-for="item in studentOptions" :key="item.UserID" :label="item.RealName" :value="Number(item.UserID)"></el-option>
+                    </el-select>
+                </el-form-item>
+                <el-form-item :label="tr('选择试卷', 'Exam')">
+                    <el-select v-model="editForm.PaperID" :placeholder="tr('请选择试卷', 'Select an exam')" style="width:100%" clearable>
+                        <el-option v-for="item in paperOptions" :key="item.PaperID" :label="item.PaperName" :value="Number(item.PaperID)"></el-option>
+                    </el-select>
+                </el-form-item>
+                <el-form-item :label="tr('考试得分', 'Score')">
+                    <el-input-number v-model="editForm.Score" :min="0" :max="selectedPaperTotalScore" style="width:100%"></el-input-number>
+                </el-form-item>
+            </template>
+        </el-form>
+        <template #footer>
+            <el-button @click="dataEditVisible = false">{{ tr('取消', 'Cancel') }}</el-button>
+            <el-button type="primary" :loading="submitLoading" @click="submitDataChange">{{ tr('确认提交', 'Save') }}</el-button>
+        </template>
+    </el-dialog>
+</div>
+
+<script src="./app.js?v=editable-demo"></script>
+</body>
+</html>
